@@ -39,7 +39,7 @@ function createWindow(show) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('did-finish-load', () => { win.webContents.setZoomFactor(cfg.zoom || 1); push(); });
-  win.once('ready-to-show', () => { if (show) win.showInactive(); });
+  win.once('ready-to-show', () => { if (show) { if (cfg.min) { cfg.min = false; save(); win.minimize(); } else win.showInactive(); } });
   const keep = () => { if (!win.isMinimized() && !win.isMaximized() && win.isVisible()) { cfg.bounds = win.getBounds(); save(); } };
   win.on('resize', keep); win.on('move', keep);
   win.on('close', (e) => {
@@ -276,15 +276,34 @@ async function showPickDemo() {
 }
 
 /* ---------- 자동 업데이트 ---------- */
-async function checkUpdate(asked) {
-  try {
-    const r = await U.check({ app, fetch: (u, o) => net.fetch(u, o), base: UPDATE_BASE, running: VERSION, shell: SHELL });
-    upd = r.state === 'latest' ? null : r; push();
-    if (r.state === 'ready' && last.state === 'wait' && !pickOpen && win && !win.isVisible()) restart(); // 안 보이는 동안이면 조용히 바꿈
+let updT = null, checkedAt = 0, checking = null;
+// 게임, 픽창, 예시를 보는 중이 아닐 때만 스스로 다시 켠다
+const calm = () => last.state === 'wait' && !pickOpen && !pick && !demo;
+function checkUpdate(asked) {
+  if (!checking) { checkedAt = Date.now(); checking = U.check({ app, fetch: (u, o) => net.fetch(u, o), base: UPDATE_BASE, running: VERSION, shell: SHELL }).finally(() => { checking = null; }); }
+  return checking.then((r) => {
+    if (r.state !== 'latest') { const left = upd && upd.version === r.version ? upd : {}; upd = { ...r, later: asked ? false : left.later }; push(); applySoon(); } else if (upd && upd.state !== 'done') { upd = null; push(); }
     return r.state;
-  } catch (e) { if (asked) throw e; } // 인터넷이 안 되거나 아직 올라온 업데이트가 없으면 지금 버전 그대로
+  }).catch((e) => { if (asked) throw e; }); // 인터넷이 안 되면 지금 버전 그대로
 }
-function restart() { quitting = true; flush(); const a = process.argv.slice(1).filter((x) => x !== '--hidden'); if (!win.isVisible()) a.push('--hidden'); app.relaunch({ args: a }); app.exit(0); }
+// 받아 둔 새 버전을 저절로 적용. 창이 안 보이면 바로, 보이면 10초를 세고(‘나중에’를 누를 수 있음)
+function applySoon() {
+  if (updT || !upd || upd.state !== 'ready' || upd.later) return;
+  if (!win || win.isDestroyed()) return; if (calm() && (!win.isVisible() || win.isMinimized())) return restart();
+  let n = 10; updT = setInterval(() => {
+    if (!upd || upd.state !== 'ready' || upd.later) { clearInterval(updT); updT = null; return; }
+    if (!calm()) { if (upd.left != null) { delete upd.left; n = 10; push(); } return; } // 게임이 시작되면 멈췄다가 끝난 뒤 다시 셈
+    if (n <= 0) { clearInterval(updT); updT = null; return restart(); }
+    upd.left = n--; push();
+  }, 1000);
+}
+const checkIfStale = (ms) => { if ((app.isPackaged || process.env.TEST_UPDATE) && Date.now() - checkedAt > ms) checkUpdate(); };
+// 바뀐 뒤 처음 켜졌을 때 무엇이 바뀌었는지 잠깐 알려준다
+function tellUpdated() {
+  if (cfg.seen && cfg.seen !== VERSION && U.newer(VERSION, cfg.seen)) { upd = { state: 'done', version: VERSION, notes: (cfg.notes && cfg.notes.version === VERSION && cfg.notes.list) || [] }; setTimeout(() => { if (upd && upd.state === 'done') { upd = null; push(); } }, 20000); }
+  cfg.seen = VERSION; save();
+}
+function restart() { quitting = true; if (upd && upd.version) cfg.notes = { version: upd.version, list: upd.notes || [] }; cfg.min = win.isMinimized(); flush(); const a = process.argv.slice(1).filter((x) => x !== '--hidden'); if (!win.isVisible()) a.push('--hidden'); app.relaunch({ args: a }); app.exit(0); }
 
 /* ---------- 새 패치의 아이템 이름·가격 받기 ---------- */
 async function refreshData() {
@@ -306,7 +325,7 @@ function setAuto(on) { cfg.auto = on; save(); if (app.isPackaged) app.setLoginIt
 function trayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '창 열기', click: openWin }, { label: '예시 화면 보기', click: () => { demo = 'game'; push(); openWin(); } }, { type: 'separator' },
-    { label: `업데이트 확인 (지금 ${VERSION})`, click: () => { openWin(); checkUpdate(); } }, { label: '컴퓨터 켤 때 자동 실행', type: 'checkbox', checked: !!cfg.auto, click: (m) => { setAuto(m.checked); push(); } }, { type: 'separator' },
+    { label: `업데이트 확인 (지금 ${VERSION})`, click: () => { openWin(); checkUpdate(true).catch(() => {}); } }, { label: '컴퓨터 켤 때 자동 실행', type: 'checkbox', checked: !!cfg.auto, click: (m) => { setAuto(m.checked); push(); } }, { type: 'separator' },
     { label: '완전히 종료', click: () => { quitting = true; app.quit(); } } ]));
 }
 ipcMain.on('act', (_e, a, v) => {
@@ -315,6 +334,7 @@ ipcMain.on('act', (_e, a, v) => {
   else if (a === 'auto') { setAuto(!cfg.auto); if (tray) trayMenu(); }
   else if (a === 'demo') { demo = !demo ? 'pick' : demo === 'pick' ? 'game' : false; if (demo === 'pick') showPickDemo(); }
   else if (a === 'update') { if (upd && upd.state === 'ready') return restart(); }
+  else if (a === 'later') { if (upd) { if (upd.state === 'done') upd = null; else { upd.later = true; delete upd.left; } } }
   else if (a === 'style' && typeof v === 'string') { const cur = current(), key = demo === 'pick' ? 'Lulu' : demo ? 'Seraphine' : cur.me && cur.me.key; if (key) { cfg.styles = { ...(cfg.styles || {}), [key]: v }; const g = lastGame && gameView(lastGame); if (g) last = g; pickSig = ''; if (demo === 'pick') showPickDemo(); } }
   save(); push();
 });
@@ -329,8 +349,9 @@ app.whenReady().then(() => {
   if (saved && saved.items && num(saved.version) > num(data.version)) data = saved;
   nativeTheme.themeSource = 'dark';
   try { tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 16, height: 16 })); tray.setToolTip('아이템메이트'); tray.on('click', openWin); trayMenu(); } catch { tray = null; }
+  tellUpdated();
   createWindow(!process.argv.includes('--hidden') || !tray);
   tick(); pickTick(); refreshData(); setInterval(refreshData, 6 * 3600e3);
   win.webContents.once('did-finish-load', () => U.markGood(app, VERSION));
-  if (app.isPackaged || process.env.TEST_UPDATE) { setTimeout(checkUpdate, 4000); setInterval(checkUpdate, 3 * 3600e3); }
+  if (app.isPackaged || process.env.TEST_UPDATE) { setTimeout(() => checkIfStale(30e3), 4000); setInterval(() => checkIfStale(4 * 60e3), 5 * 60e3); for (const e of ['show', 'focus', 'restore']) win.on(e, () => checkIfStale(60e3)); } // 5분마다, 그리고 창을 열거나 누를 때마다
 });

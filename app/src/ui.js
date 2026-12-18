@@ -79,9 +79,11 @@ mate.onView((v) => {
   prev = key; if (tab === 'game') drawGame();
 });
 function drawUpdate(u) {
-  const b = $('#upd'); b.hidden = !u; if (!u) return;
-  b.replaceChildren(el('span', '', u.state === 'ready' ? `새 버전 ${u.version}이 준비됐어요${u.notes && u.notes.length ? ': ' + u.notes[0] : ''}` : `새 버전 ${u.version}은 설치 파일을 새로 받아야 해요`));
-  if (u.state === 'ready') { const x = el('button', '', '지금 바꾸기'); x.onclick = () => mate.act('update'); b.append(x); }
+  const b = $('#upd'); b.hidden = !u || (u.state === 'ready' && u.later); if (b.hidden) return;
+  const note = u.notes && u.notes.length ? ': ' + u.notes[0] : '', btn = (t, a) => { const x = el('button', '', t); x.onclick = () => mate.act(a); if (a === 'later') x.className = 'sub'; return x; };
+  if (u.state === 'done') b.replaceChildren(el('span', '', `${u.version}으로 업데이트했어요${note}`), btn('확인', 'later'));
+  else if (u.state === 'ready') b.replaceChildren(el('span', '', u.left != null ? `새 버전 ${u.version}, ${u.left}초 뒤 저절로 바뀌어요` : `새 버전 ${u.version}은 게임이 끝나면 저절로 바뀌어요`), btn('지금', 'update'), btn('나중에', 'later'));
+  else b.replaceChildren(el('span', '', `새 버전 ${u.version}은 설치 파일을 새로 받아야 해요`));
 }
 // 버전 숫자를 누르면 바로 확인하고 결과를 잠깐 보여준다
 $('#ver').onclick = async () => {

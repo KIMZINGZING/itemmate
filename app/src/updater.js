@@ -17,7 +17,7 @@ function markGood(app, running) { const sf = path.join(dirOf(app), 'state.json')
 
 async function check({ app, fetch, base, running, shell }) {
   const get = async (u) => { const r = await fetch(u, { signal: AbortSignal.timeout(60000), cache: 'no-store' }); if (!r.ok) throw new Error('http ' + r.status); return r; };
-  const j = await (await get(`${base}/update.json`)).json();
+  const j = await (await get(`${base}/update.json?t=${Math.floor(Date.now() / 60e3)}`)).json();
   if (!/^\d+\.\d+\.\d+$/.test(j.version) || !/^[\w.-]+\.asar$/.test(j.file) || !/^[0-9a-f]{64}$/.test(j.sha256)) throw new Error('format');
   if (!newer(j.version, running)) return { state: 'latest' };
   if (j.minShell && newer(j.minShell, shell)) return { state: 'reinstall', version: j.version };

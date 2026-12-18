@@ -41,7 +41,7 @@ footer .gap{flex:1}footer button.on{color:var(--next)}
 #tabs{display:flex;flex:none;border-bottom:1px solid var(--line);padding:0 4px}
 #tabs button{border:0;border-radius:0;padding:8px 9px 7px;font-size:13px;font-weight:650;border-bottom:2px solid transparent;display:flex;align-items:center;gap:5px}
 #tabs button.on{color:var(--tx);border-bottom-color:var(--next)}#tabs button:hover{background:none}#tabs [data-t=find]{margin-left:auto}
-#upd{flex:none;background:#3a2f1a;color:#ffd9a0;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:12.5px}#upd[hidden]{display:none}#upd span{flex:1}#upd button{background:var(--next);color:#2a1d05;font-weight:700}
+#upd{flex:none;background:#3a2f1a;color:#ffd9a0;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:12.5px}#upd[hidden]{display:none}#upd span{flex:1}#upd button{background:var(--next);color:#2a1d05;font-weight:700}#upd .sub{background:none;color:#ffd9a0;border-color:#7a6436}
 #ver{font-size:11px;color:#8e919b;padding:3px 5px}
 .og{margin:0 6px}.og h2{margin-left:0}.ics{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start}.og .ic{width:32px;height:32px}
 .form{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:6px}
