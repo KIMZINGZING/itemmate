@@ -1,0 +1,3 @@
+{ "appId":"kr.itemmate.app","productName":"ItemMate","electronVersion":"45.8.2","directories":{"output":"../dist"},"files":["src/**/*","package.json"],"electronLanguages":["ko","en-US"],
+ "win":{"target":"dir","icon":"icon.ico","requestedExecutionLevel":"asInvoker"},
+ "nsis":{"oneClick":true,"perMachine":false,"createDesktopShortcut":"always","createStartMenuShortcut":true,"shortcutName":"아이템메이트","runAfterFinish":true,"artifactName":"ItemMate-Setup.${ext}","deleteAppDataOnUninstall":true,"uninstallDisplayName":"아이템메이트"},"compression":"maximum","npmRebuild":false,"publish":null }

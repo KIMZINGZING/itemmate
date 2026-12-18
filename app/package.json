@@ -1,0 +1,9 @@
+{
+ "name": "itemmate",
+ "productName": "ItemMate",
+ "version": "1.2.0",
+ "description": "상대 조합에 맞춘 아이템 추천",
+ "author": "ItemMate",
+ "main": "src/boot.js",
+ "private": true
+}
