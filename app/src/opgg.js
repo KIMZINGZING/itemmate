@@ -54,23 +54,25 @@ function counterList(rows, metaLane, minShare) {
   const base = Object.fromEntries(metaLane.map((m) => [m.name, m.wr]));
   return rows.filter((r) => r.play >= min).map((r) => ({ name: r.name, play: r.play, wr: 1 - r.win / r.play, s: est(r.play - r.win, r.play, base[r.name] || 0.5, 150) })).sort((a, b) => b.s - a.s);
 }
-/** 바텀 조합 순위. synS: {서폿: rows(원딜)}, synA: {원딜: rows(서폿)} */
-function duoTable(synS, synA) {
-  const m = new Map(), put = (a, s, r) => { if (a === s || !r.play) return; const k = a + '|' + s, o = m.get(k); if (!o || o.play < r.play) m.set(k, { adc: a, sup: s, play: r.play, win: r.win }); };
-  for (const [s, rows] of Object.entries(synS)) for (const r of rows) put(r.name, s, r);
-  for (const [a, rows] of Object.entries(synA)) for (const r of rows) put(a, r.name, r);
+// 같이 움직이는 짝: 라인마다 [앞, 뒤]
+const PAIR = { top: ['top', 'jungle'], jungle: ['jungle', 'mid'], mid: ['jungle', 'mid'], adc: ['adc', 'support'], support: ['adc', 'support'] };
+const partner = (lane) => PAIR[lane].find((l) => l !== lane);
+/** 두 라인의 조합 모으기. byA: {앞 챔프: rows(뒤)}, byB: {뒤 챔프: rows(앞)} */
+function duoTable(byA, byB) {
+  const m = new Map(), put = (a, b, r) => { if (a === b || !r.play) return; const k = a + '|' + b, o = m.get(k); if (!o || o.play < r.play) m.set(k, { a, b, play: r.play, win: r.win }); };
+  for (const [b, rows] of Object.entries(byB)) for (const r of rows) put(r.name, b, r);
+  for (const [a, rows] of Object.entries(byA)) for (const r of rows) put(a, r.name, r);
   return [...m.values()];
 }
+/** opt: vsA/vsB 상대별 목록, metaA/metaB 라인 통계, a/b 고정할 우리 챔프, ban, min */
 function rankDuos(duos, o) {
-  const opt = o || {}, vsA = opt.vsA || null, vsS = opt.vsS || null, min = opt.min || 400;
-  const wrA = Object.fromEntries((opt.metaA || []).map((x) => [x.name, x.wr])), wrS = Object.fromEntries((opt.metaS || []).map((x) => [x.name, x.wr]));
-  const A = vsA && Object.fromEntries(vsA.map((x) => [x.name, x])), S = vsS && Object.fromEntries(vsS.map((x) => [x.name, x]));
-  return duos.filter((d) => d.play >= min && (!opt.adc || d.adc === opt.adc) && (!opt.sup || d.sup === opt.sup) && !(opt.ban || []).includes(d.adc) && !(opt.ban || []).includes(d.sup)).map((d) => {
-    const base = ((wrA[d.adc] || 0.5) + (wrS[d.sup] || 0.5)) / 2; let s = est(d.win, d.play, base, 500);
-    const a = A && A[d.adc], b = S && S[d.sup];
-    if (A) s += a ? (a.s - (wrA[d.adc] || 0.5)) : -0.01; if (S) s += b ? (b.s - (wrS[d.sup] || 0.5)) : -0.01;
-    return { ...d, wr: d.win / d.play, s, vsA: a ? { wr: a.wr, play: a.play } : null, vsS: b ? { wr: b.wr, play: b.play } : null };
-  }).sort((x, y) => y.s - x.s);
+  const opt = o || {}, min = opt.min || 400, wr = (m) => Object.fromEntries((m || []).map((x) => [x.name, x.wr])), wrA = wr(opt.metaA), wrB = wr(opt.metaB), map = (v) => v && Object.fromEntries(v.map((x) => [x.name, x]));
+  const A = map(opt.vsA), B = map(opt.vsB), ban = opt.ban || [], cut = (x) => (x ? { wr: x.wr, play: x.play } : null);
+  return duos.filter((d) => d.play >= min && (!opt.a || d.a === opt.a) && (!opt.b || d.b === opt.b) && !ban.includes(d.a) && !ban.includes(d.b)).map((d) => {
+    const base = ((wrA[d.a] || 0.5) + (wrB[d.b] || 0.5)) / 2; let s = est(d.win, d.play, base, 500); const x = A && A[d.a], y = B && B[d.b];
+    if (A) s += x ? x.s - (wrA[d.a] || 0.5) : -0.01; if (B) s += y ? y.s - (wrB[d.b] || 0.5) : -0.01;
+    return { ...d, wr: d.win / d.play, s, vsA: cut(x), vsB: cut(y) };
+  }).sort((p, q) => q.s - p.s);
 }
-const OPGG = { LANES, upper, parseCompact, req, readMeta, readSyn, readCounters, readBuild, counterList, duoTable, rankDuos, est };
+const OPGG = { LANES, PAIR, partner, upper, parseCompact, req, readMeta, readSyn, readCounters, readBuild, counterList, duoTable, rankDuos, est };
 if (typeof module !== 'undefined') module.exports = OPGG;

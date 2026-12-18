@@ -17,6 +17,6 @@ function findChamps(list, text, lane) {
     if (k.startsWith(q)) return 2; if (n.includes(q)) return 3; if (q.length > 1 && sub(q, n)) return n[0] === q[0] ? 3.5 : 6; if (q.length > 2 && k.includes(q)) return 4; return 99;
   };
   return list.map((c) => [score(c), c]).filter((x) => x[0] < 99).map(([n, c]) => [n + (lane && c.lanes && c.lanes.length && !c.lanes.includes(lane) ? 1 : 0), c]) // 그 라인에 자주 가는 챔피언 먼저
-    .sort((a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length).slice(0, 8).map((x) => x[1]);
+    .sort((a, b) => a[0] - b[0] || norm(a[1].name).length - norm(b[1].name).length).slice(0, 8).map((x) => x[1]);
 }
 if (typeof module !== 'undefined') module.exports = { findChamps };

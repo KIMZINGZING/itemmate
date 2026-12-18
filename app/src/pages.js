@@ -1,17 +1,19 @@
-/* 바텀 조합 · 카운터 · 챔피언 검색 칸 */
+/* 조합 · 카운터 · 챔피언 검색 칸 */
 const LANE = { top: '탑', jungle: '정글', mid: '미드', adc: '원딜', support: '서폿' };
+// 라인마다 같이 보는 짝 (앞, 뒤)
+const PAIRS = { top: ['top', 'jungle'], jungle: ['jungle', 'mid'], mid: ['jungle', 'mid'], adc: ['adc', 'support'], support: ['adc', 'support'] };
 let champs = [];
-const st = { bottom: { role: 'support', adc: null, sup: null, mate: null }, counter: { lane: 'support', key: null }, find: { key: null, lane: null, opp: null }, recent: [] };
+const st = { duo: { lane: 'support', foes: {}, allies: {} }, counter: { lane: 'support', key: null }, find: { key: null, lane: null, opp: null }, recent: [] };
 const nameOf = (k) => (champs.find((c) => c.key === k) || { name: '' }).name;
 const pct = (n) => (n * 100).toFixed(1) + '%';
 const cIcon = (k, cls) => { const i = pic(`${view.img}/champion/${k}.png`, nameOf(k)); if (cls) i.className = 'ic ' + cls; return i; };
 let seq = 0, autoSig = '';
-// 픽창에서 읽은 챔피언을 바텀 조합·카운터 칸에도 넣어 준다 (직접 고친 값은 픽이 바뀌기 전까지 유지)
+// 픽창에서 읽은 챔피언을 조합·카운터 칸에도 넣어 준다 (직접 고친 값은 픽이 바뀌기 전까지 유지)
 function autoFill(a) {
   const sig = JSON.stringify(a); if (sig === autoSig) return; autoSig = sig;
-  if (a.lane === 'adc' || a.lane === 'support') st.bottom = { role: a.lane, adc: a.adc, sup: a.sup, mate: a.mate }; else { st.bottom.adc = a.adc; st.bottom.sup = a.sup; }
+  st.duo = { lane: a.lane || st.duo.lane, foes: { ...a.foes }, allies: { ...a.allies } };
   if (a.lane) st.counter = { lane: a.lane, key: a.opp };
-  if (tab === 'bottom' || tab === 'counter') show(tab);
+  if (tab === 'duo' || tab === 'counter') show(tab);
 }
 
 // 돋보기 입력칸
@@ -40,24 +42,23 @@ const wait = (t) => { const d = el('div', 'load', t || 'OP.GG에서 최신 통�
 const oops = (retry) => { const d = el('div', 'load', '통계를 받지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.'); const b = el('button', '', '다시 받기'); b.onclick = retry; d.append(b); return d; };
 // 받는 사이 다른 칸으로 옮기면 늦게 온 결과는 버린다
 async function load(slot, name, args, draw) { const me = ++seq; const t = setTimeout(() => { if (me === seq) slot.replaceChildren(wait()); }, 120); const r = await mate.ask(name, args); clearTimeout(t); if (me !== seq) return; slot.replaceChildren(...(r.ok ? [].concat(draw(r.v)) : [oops(() => load(slot, name, args, draw))])); }
-mate.onProgress((n) => { const l = document.querySelector('.load'); if (l && tab === 'bottom') l.textContent = `바텀 조합 통계를 받는 중이에요 ${n}% (처음 한 번만 조금 걸려요)`; });
+mate.onProgress((p) => { const l = document.querySelector('.load'); if (l && tab === 'duo' && PAIRS[st.duo.lane].join('') === p.k) l.textContent = `${PAIRS[st.duo.lane].map((x) => LANE[x]).join('·')} 조합 통계를 받는 중이에요 ${p.n}% (처음 한 번만 조금 걸려요)`; });
 
 const pages = {
-  bottom(root) {
-    const s = st.bottom, set = (o) => { Object.assign(s, o); show('bottom'); };
-    const f = el('div', 'form'); f.append(pills([['support', '나는 서폿'], ['adc', '나는 원딜']], s.role, (role) => set({ role, mate: null })));
-    const g = el('div', 'grid2'); g.append(picker('상대 원딜', s.adc, (adc) => set({ adc }), false, 'adc'), picker('상대 서폿', s.sup, (sup) => set({ sup }), false, 'support'), picker(s.role === 'support' ? '우리 원딜 (정해졌으면)' : '우리 서폿 (정해졌으면)', s.mate, (mate) => set({ mate }), false, s.role === 'support' ? 'adc' : 'support')); f.append(g);
+  duo(root) {
+    const s = st.duo, pr = PAIRS[s.lane], pal = pr.find((l) => l !== s.lane), bottom = pr[0] === 'adc', order = bottom ? pr : [s.lane, pal], set = (side, l, k) => { s[side] = { ...s[side], [l]: k }; show('duo'); };
+    const f = el('div', 'form'); f.append(pills(Object.entries(LANE), s.lane, (lane) => { s.lane = lane; show('duo'); }));
+    const g = el('div', 'grid2'); g.append(...order.map((l) => picker('상대 ' + LANE[l], s.foes[l], (k) => set('foes', l, k), false, l)), picker('우리 ' + LANE[pal], s.allies[pal], (k) => set('allies', pal, k), false, pal)); f.append(g);
     const out = el('div', 'out'); root.append(f, out);
-    load(out, 'bottom', s, (v) => {
-      const a = [], foe = s.adc || s.sup;
-      if (v.tips.length) { const t = el('div', 'tip'); v.tips.forEach((x) => t.append(el('p', '', x))); a.push(t); }
-      const duo = (title, arr) => { const d = el('section', 'cl'); d.append(el('h2', '', title)); arr.forEach((x) => { const r = el('div', 'duo'), w = el('span', 'wr ' + (x.wr >= 0.5 ? 'up' : 'dn'), pct(x.wr)); const n = el('div', 'nm', `${x.adc.name} + ${x.sup.name}`), bits = [`${x.play.toLocaleString()}판`]; if (x.vsA) bits.push(`${nameOf(s.adc)} 상대 ${pct(x.vsA.wr)}`); if (x.vsS) bits.push(`${nameOf(s.sup)} 상대 ${pct(x.vsS.wr)}`); n.append(el('div', 'w', bits.join(' · ')));
-        const i1 = cIcon(x.adc.key), i2 = cIcon(x.sup.key); i1.title = x.adc.name + ' 빌드'; i2.title = x.sup.name + ' 빌드'; i1.onclick = () => goChamp(x.adc.key, 'adc', s.adc); i2.onclick = () => goChamp(x.sup.key, 'support', s.sup); r.append(i1, i2, n, w); d.append(r); }); return d; };
-      const enemy = s.role === 'adc' ? s.adc : s.sup, cols = el('div', 'cols2'), L = el('div'), R = el('div');
-      if (v.solo && !v.solo.length) L.append(el('p', 'note', `${nameOf(enemy)} ${LANE[s.role]}은 기록이 적어서 카운터를 정하기 어려워요.`)); else if (v.solo) { L.append(champList(`${nameOf(enemy)} 상대로 좋은 ${LANE[s.role]}`, v.solo, s.role, enemy)); if (v.soloFav.length) L.append(champList('내 챔피언이라면', v.soloFav, s.role, enemy)); }
-      if (v.duos.length) R.append(duo(foe ? '이 상대에게 좋은 조합' : s.mate ? `${nameOf(s.mate)}와(과) 잘 맞는 조합` : '이번 패치 승률 좋은 조합', v.duos.slice(0, foe ? 8 : 12)), el('p', 'note', '판수가 적은 조합은 순위를 조금 낮춰 잡았어요.'));
-      if (!foe && !s.mate && v.fav.length) L.append(duo('내 챔피언이 들어간 조합', v.fav));
-      if (!v.duos.length && !v.solo) R.append(el('p', 'note', '기록이 많은 조합이 없어요.'));
+    const foe = order.some((l) => s.foes[l]), ally = s.allies[pal], enemy = s.foes[s.lane];
+    load(out, 'duo', { lane: s.lane, foes: Object.fromEntries(pr.map((l) => [l, s.foes[l] || null])), mate: ally || null }, (v) => {
+      const a = []; if (v.tips.length) { const t = el('div', 'tip'); v.tips.forEach((x) => t.append(el('p', '', x))); a.push(t); }
+      const duo = (title, arr) => { const d = el('section', 'cl'); d.append(el('h2', '', title)); arr.forEach((x) => { const r = el('div', 'duo'), w = el('span', 'wr ' + (x.wr >= 0.5 ? 'up' : 'dn'), pct(x.wr)); const n = el('div', 'nm', `${x.a.name} + ${x.b.name}`), bits = [`${x.play.toLocaleString()}판`]; if (x.vsA) bits.push(`${nameOf(s.foes[v.la])} 상대 ${pct(x.vsA.wr)}`); if (x.vsB) bits.push(`${nameOf(s.foes[v.lb])} 상대 ${pct(x.vsB.wr)}`); n.append(el('div', 'w', bits.join(' · ')));
+        const face = (c, l) => { const i = cIcon(c.key); i.title = `${c.name} 빌드`; i.onclick = () => goChamp(c.key, l, s.foes[l]); return i; }; r.append(face(x.a, v.la), face(x.b, v.lb), n, w); d.append(r); }); return d; };
+      const cols = el('div', 'cols2'), L = el('div'), R = el('div'), both = pr.map((l) => LANE[l]).join(' + ');
+      if (v.solo && !v.solo.length) L.append(el('p', 'note', `${nameOf(enemy)} ${LANE[s.lane]}은 기록이 적어서 카운터를 정하기 어려워요.`)); else if (v.solo) { L.append(champList(`${nameOf(enemy)} 상대로 좋은 ${LANE[s.lane]}`, v.solo, s.lane, enemy)); if (v.soloFav.length) L.append(champList('내 챔피언이라면', v.soloFav, s.lane, enemy)); }
+      if (v.duos.length) R.append(duo(ally ? `우리 ${LANE[pal]} ${nameOf(ally)}, 잘 맞는 조합` : foe ? `이 상대에게 좋은 ${both} 조합` : `이번 패치 승률 좋은 ${both} 조합`, v.duos.slice(0, foe ? 8 : 12)), el('p', 'note', '판수가 적은 조합은 순위를 조금 낮춰 잡았어요.')); else R.append(el('p', 'note', ally ? `${nameOf(ally)} ${LANE[pal]}과 같이 한 기록이 적어서 조합을 정하기 어려워요.` : '기록이 많은 조합이 없어요.'));
+      if (!foe && !ally && v.fav.length) L.append(duo('내 챔피언이 들어간 조합', v.fav));
       cols.append(...[L, R].filter((x) => x.children.length)); a.push(cols); return a;
     });
   },

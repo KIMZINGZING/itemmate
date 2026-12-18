@@ -131,35 +131,39 @@ const byName = (n) => Object.values(data.champs).find((c) => c.name === n);
 const mk = (key) => { const i = data.champs[key]; return { key, name: i ? i.name : key, c: lookup('', key) || guess(i), res: i && i.res, kills: 0, deaths: 0, items: [] }; };
 const chip = (name, x) => { const c = byName(name); return c ? { key: c.key, name, fav: (cfg.favs || []).includes(c.key), ...x } : null; };
 async function mainLanes(name) { const m = await stats.meta(); return O.LANES.map((l) => [l, (m[l].find((c) => c.name === name) || {}).play || 0]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]).map((x) => x[0]); }
-let duoJob = null, duos = null;
-async function allDuos() {
-  if (duos && Date.now() - duos.t < 6 * 3600e3) return duos.v;
-  if (!duoJob) duoJob = (async () => {
-    const m = await stats.meta(), A = m.adc.slice(0, 26), S = m.support.slice(0, 34), a = {}, s = {}; let n = 0, bad = 0;
-    const one = async (c, my, o, out) => { const k = byName(c.name); try { if (k) out[c.name] = await stats.syn(k.key, my, o); } catch { bad++; } n++; if (n % 3 === 0 && win && !win.isDestroyed()) win.webContents.send('progress', Math.round((n / (A.length + S.length)) * 100)); };
-    await Promise.all([...A.map((c) => one(c, 'adc', 'support', a)), ...S.map((c) => one(c, 'support', 'adc', s))]);
+const duoJobs = {}, duos = {};
+async function allDuos(lane) {
+  const [la, lb] = O.PAIR[lane], k = la + lb;
+  if (duos[k] && Date.now() - duos[k].t < 6 * 3600e3) return duos[k].v;
+  if (!duoJobs[k]) duoJobs[k] = (async () => {
+    const m = await stats.meta(), top = (l) => m[l].slice(0, l === 'support' ? 34 : l === 'adc' ? 26 : 32), A = top(la), B = top(lb), a = {}, b = {}; let n = 0, bad = 0;
+    const one = async (c, my, o, out) => { const h = byName(c.name); try { if (h) out[c.name] = await stats.syn(h.key, my, o); } catch { bad++; } n++; if (n % 3 === 0 && win && !win.isDestroyed()) win.webContents.send('progress', { k, n: Math.round((n / (A.length + B.length)) * 100) }); };
+    await Promise.all([...A.map((c) => one(c, la, lb, a)), ...B.map((c) => one(c, lb, la, b))]);
     if (bad > 20) throw new Error('syn');
-    duos = { t: Date.now(), v: O.duoTable(s, a) }; return duos.v;
-  })().finally(() => { duoJob = null; });
-  return duoJob;
+    duos[k] = { t: Date.now(), v: O.duoTable(a, b) }; return duos[k].v;
+  })().finally(() => { delete duoJobs[k]; });
+  return duoJobs[k];
 }
+const winning = (a) => { const w = a.filter((x) => x.wr >= 0.5); return w.length >= 3 ? w : a.slice(0, 3); }; // 절반 넘게 이기는 챔피언만
 const lite = (x) => chip(x.name, { wr: x.wr, play: x.play });
 const ask = {
-  async bottom({ role, adc, sup, mate }) {
-    const m = await stats.meta(), [table, rA, rS] = await Promise.all([allDuos(), adc ? stats.counters(adc, 'adc') : null, sup ? stats.counters(sup, 'support') : null]);
-    const vsA = rA && O.counterList(rA, m.adc), vsS = rS && O.counterList(rS, m.support), nm = (k) => k && mk(k).name;
-    const opt = { vsA, vsS, metaA: m.adc, metaS: m.support, ban: [nm(adc), nm(sup)].filter(Boolean), min: mate ? 150 : 400 };
-    if (mate) opt[role === 'adc' ? 'sup' : 'adc'] = nm(mate);
-    const pair = (d) => ({ adc: chip(d.adc), sup: chip(d.sup), wr: d.wr, play: d.play, vsA: d.vsA, vsS: d.vsS }), list = O.rankDuos(table, opt).map(pair).filter((d) => d.adc && d.sup);
-    const mine = role === 'adc' ? vsA : vsS, favs = (cfg.favs || []).map((k) => mk(k).name);
-    return { duos: list.slice(0, 12), fav: list.filter((d) => d[role === 'adc' ? 'adc' : 'sup'].fav).slice(0, 4), solo: mine && mine.filter((x) => !opt.ban.includes(x.name)).slice(0, 8).map(lite).filter(Boolean),
-      soloFav: mine && mine.filter((x) => favs.includes(x.name)).map(lite).filter(Boolean), tips: L.bottomTip(adc && mk(adc), sup && mk(sup)) };
+  // lane: 내 라인, foes: { 라인: 상대 챔피언 }, mate: 같이 움직이는 우리 챔피언
+  async duo({ lane, foes = {}, mate }) {
+    const m = await stats.meta(), [la, lb] = O.PAIR[lane], fa = foes[la], fb = foes[lb], [table, rA, rB] = await Promise.all([allDuos(lane), fa ? stats.counters(fa, la) : null, fb ? stats.counters(fb, lb) : null]);
+    const enough = (r) => r && r.reduce((t, x) => t + x.play, 0) >= 300, vsA = enough(rA) ? O.counterList(rA, m[la]) : null, vsB = enough(rB) ? O.counterList(rB, m[lb]) : null, nm = (k) => k && mk(k).name, first = lane === la;
+    const opt = { vsA, vsB, metaA: m[la], metaB: m[lb], ban: [nm(fa), nm(fb)].filter(Boolean), min: mate ? 100 : 400 };
+    if (mate) opt[first ? 'b' : 'a'] = nm(mate);
+    const list = O.rankDuos(table, opt).map((d) => ({ a: chip(d.a), b: chip(d.b), wr: d.wr, play: d.play, vsA: d.vsA, vsB: d.vsB })).filter((d) => d.a && d.b);
+    const mine = first ? vsA : vsB, favs = (cfg.favs || []).map((k) => mk(k).name), bottom = la === 'adc';
+    return { la, lb, duos: list.slice(0, 12), fav: list.filter((d) => d[first ? 'a' : 'b'].fav).slice(0, 4), solo: mine ? winning(mine.filter((x) => !opt.ban.includes(x.name))).slice(0, 8).map(lite).filter(Boolean) : foes[lane] ? [] : null,
+      soloFav: mine ? mine.filter((x) => favs.includes(x.name)).map(lite).filter(Boolean) : [],
+      tips: bottom ? L.bottomTip(fa && mk(fa), fb && mk(fb)) : [foes[lane], foes[O.partner(lane)]].filter(Boolean).map((k) => mk(k)).filter((x) => x.c.tip).map((x) => `${x.name}: ${x.c.tip}`) };
   },
   async counter({ lane, key }) {
     const [m, rows] = [await stats.meta(), await stats.counters(key, lane)], total = rows.reduce((t, r) => t + r.play, 0);
     if (total < 300) return { few: true, total, tip: mk(key).c.tip };
     const list = O.counterList(rows, m[lane]).filter((x) => x.name !== mk(key).name), favs = (cfg.favs || []).map((k) => mk(k).name);
-    return { total, wr: rows.reduce((t, r) => t + r.win, 0) / total, good: list.slice(0, 10).map(lite).filter(Boolean), bad: list.slice(-6).reverse().map(lite).filter(Boolean), fav: list.filter((x) => favs.includes(x.name)).map(lite).filter(Boolean), tip: mk(key).c.tip };
+    return { total, wr: rows.reduce((t, r) => t + r.win, 0) / total, good: winning(list).slice(0, 10).map(lite).filter(Boolean), bad: list.slice(-6).reverse().map(lite).filter(Boolean), fav: list.filter((x) => favs.includes(x.name)).map(lite).filter(Boolean), tip: mk(key).c.tip };
   },
   async tier({ lane }) { return (await stats.meta())[lane].slice(0, 10).map((x) => chip(x.name, { wr: x.wr, play: x.play })).filter(Boolean); },
   async champ({ key, lane, opp }) {
@@ -208,9 +212,9 @@ async function pickView(s, title) {
   if (!s.aram && my.every((x) => !x.lane)) { const k = my.filter((x) => x.p), g = C.guessLanes(k.map((x) => x.p.name), share); k.forEach((x, i) => { x.lane = g[i] || ''; }); if (!me.lane) me.lane = cfg.lane || 'support'; } // 라인 배정이 없는 일반 게임
   else if (!s.aram && me.lane && cfg.lane !== me.lane) { cfg.lane = me.lane; save(); }
   const lanes = s.aram ? [] : C.guessLanes(known.map((x) => x.p.name), share); known.forEach((x, i) => { x.lane = x.lane || lanes[i] || ''; });
-  const lane = s.aram ? '' : me.lane, at = (l) => known.find((x) => x.lane === l), opp = lane && at(lane), other = { adc: 'support', support: 'adc' }[lane], mate = other && my.find((x) => !x.me && x.lane === other && x.p);
+  const lane = s.aram ? '' : me.lane, at = (l) => known.find((x) => x.lane === l), opp = lane && at(lane), other = lane && O.partner(lane), mate = other && my.find((x) => !x.me && x.lane === other && x.p);
   const face = (x) => ({ key: x.key, name: x.p ? x.p.name : '', lane: x.lane, sure: x.sure, me: x.me });
-  const out = { state: 'pick', mode: title || (s.aram ? '칼바람 픽창' : '픽창'), lane, aram: s.aram, team: my.map(face), foes: their.map(face), auto: { lane, opp: opp ? opp.key : null, mate: mate ? mate.key : null, adc: at('adc') ? at('adc').key : null, sup: at('support') ? at('support').key : null }, tips: [], rec: null, recFav: null, mine: null };
+  const out = { state: 'pick', mode: title || (s.aram ? '칼바람 픽창' : '픽창'), lane, aram: s.aram, team: my.map(face), foes: their.map(face), auto: { lane, opp: opp ? opp.key : null, foes: s.aram ? {} : Object.fromEntries(known.filter((x) => x.lane).map((x) => [x.lane, x.key])), allies: s.aram ? {} : Object.fromEntries(my.filter((x) => !x.me && x.p && x.lane).map((x) => [x.lane, x.key])) }, tips: [], rec: null, recFav: null, mine: null };
   if (!s.aram) {
     const al = my.filter((x) => !x.me && x.p), ap = al.filter((x) => x.p.c.dmg === 'M').length, adn = al.filter((x) => x.p.c.dmg === 'P').length;
     if (al.length >= 3 && !me.sure && lane !== 'support' && lane !== 'adc') { if (!ap) out.tips.push('우리 팀이 물리 피해 위주예요. 마법 피해 챔피언이면 더 좋아요.'); else if (!adn) out.tips.push('우리 팀이 마법 피해 위주예요. 물리 피해 챔피언이면 더 좋아요.'); }
@@ -253,7 +257,7 @@ async function pickTick() {
     const lock = C.readLock(LOCKS);
     if (!lock) { if (pickOpen || pick) { pickOpen = false; pick = null; pickSig = ''; push(); } }
     else {
-      if (!warmed) { warmed = true; allDuos().catch(() => { warmed = false; }); } // 클라이언트가 켜지면 바텀 통계를 미리 받아둠
+      if (!warmed) { warmed = true; allDuos(cfg.lane || 'support').catch(() => { warmed = false; }); } // 클라이언트가 켜지면 조합 통계를 미리 받아둠
       const r = await C.get(lock, '/lol-champ-select/v1/session'), s = r.code === 200 ? C.readSession(r.j) : null;
       if (s) {
         wait = 1200; if (!pickOpen) { pickOpen = true; demo = false; pickSig = ''; pick = { state: 'picking' }; push(); if (win && (!win.isVisible() || win.isMinimized())) win.showInactive(); }
