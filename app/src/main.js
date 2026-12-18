@@ -190,6 +190,7 @@ const ask = {
     const ln = {}; let ok = true; try { const m = await stats.meta(); for (const l of O.LANES) for (const c of m[l]) (ln[c.name] = ln[c.name] || []).push(l); } catch { ok = false; }
     return Object.values(data.champs).map((c) => ({ key: c.key, name: c.name, ...(ok ? { lanes: ln[c.name] || [] } : {}) })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   },
+  async update() { return checkUpdate(true); },
   fav({ key }) { const f = new Set(cfg.favs || []); if (data.champs[key]) { if (f.has(key)) f.delete(key); else f.add(key); cfg.favs = [...f]; save(); } return cfg.favs; },
 };
 const RANGED = new Set(require('./ranged.json')), RANGE = (k) => (RANGED.has(k) ? 550 : 150);
@@ -271,12 +272,13 @@ async function showPickDemo() {
 }
 
 /* ---------- 자동 업데이트 ---------- */
-async function checkUpdate() {
+async function checkUpdate(asked) {
   try {
     const r = await U.check({ app, fetch: (u, o) => net.fetch(u, o), base: UPDATE_BASE, running: VERSION, shell: SHELL });
     upd = r.state === 'latest' ? null : r; push();
     if (r.state === 'ready' && last.state === 'wait' && !pickOpen && win && !win.isVisible()) restart(); // 안 보이는 동안이면 조용히 바꿈
-  } catch {} // 인터넷이 안 되거나 아직 올라온 업데이트가 없으면 지금 버전 그대로
+    return r.state;
+  } catch (e) { if (asked) throw e; } // 인터넷이 안 되거나 아직 올라온 업데이트가 없으면 지금 버전 그대로
 }
 function restart() { quitting = true; flush(); const a = process.argv.slice(1).filter((x) => x !== '--hidden'); if (!win.isVisible()) a.push('--hidden'); app.relaunch({ args: a }); app.exit(0); }
 

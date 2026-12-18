@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
-let prev = '', view = null, tab = 'game';
+let checking = false, prev = '', view = null, tab = 'game';
 function pic(url, name) {
   const i = el('img', 'ic'); i.src = url; i.alt = ''; i.draggable = false;
   i.onerror = () => { const p = el('div', 'ic ph', (name || '?').slice(0, 1)); i.replaceWith(p); };
@@ -72,7 +72,7 @@ mate.onView((v) => {
   const started = (k === 'game' || k === 'pick') && !v.demo && (k !== old || view.demo), demoOn = v.demo && (!(view && view.demo) || k !== old);
   view = v; if (k === 'pick' && v.auto && !v.demo) autoFill(v.auto);
   $('#pin').classList.toggle('on', v.ui.pin); $('#auto').classList.toggle('on', v.ui.auto); $('#demo').classList.toggle('on', !!v.demo);
-  $('#pin').setAttribute('aria-pressed', v.ui.pin); $('#auto').setAttribute('aria-pressed', v.ui.auto); $('#ver').textContent = v.version;
+  $('#pin').setAttribute('aria-pressed', v.ui.pin); $('#auto').setAttribute('aria-pressed', v.ui.auto); if (!checking) $('#ver').textContent = v.version;
   drawUpdate(v.upd);
   if (started || demoOn) { prev = ''; show('game'); return; } // 게임이 시작되면 아이템 칸으로
   const { ui, upd, ...rest } = v, key = JSON.stringify(rest); if (key === prev) return;
@@ -83,6 +83,11 @@ function drawUpdate(u) {
   b.replaceChildren(el('span', '', u.state === 'ready' ? `새 버전 ${u.version}이 준비됐어요${u.notes && u.notes.length ? ': ' + u.notes[0] : ''}` : `새 버전 ${u.version}은 설치 파일을 새로 받아야 해요`));
   if (u.state === 'ready') { const x = el('button', '', '지금 바꾸기'); x.onclick = () => mate.act('update'); b.append(x); }
 }
+// 버전 숫자를 누르면 바로 확인하고 결과를 잠깐 보여준다
+$('#ver').onclick = async () => {
+  if (checking) return; checking = true; $('#ver').textContent = '확인 중'; const r = await mate.ask('update');
+  $('#ver').textContent = !r.ok ? '확인 실패' : r.v === 'latest' ? '최신이에요' : '새 버전!'; setTimeout(() => { checking = false; if (view) $('#ver').textContent = view.version; }, 2500);
+};
 $('#pin').onclick = () => mate.act('pin'); $('#auto').onclick = () => mate.act('auto'); $('#demo').onclick = () => mate.act('demo');
 $('#zi').onclick = () => mate.act('zoom', 0.1); $('#zo').onclick = () => mate.act('zoom', -0.1);
 addEventListener('keydown', (e) => { if (!e.ctrlKey) return; const z = { '=': 0.1, '+': 0.1, '-': -0.1, '0': 0 }[e.key]; if (z !== undefined) { e.preventDefault(); mate.act('zoom', z); } });

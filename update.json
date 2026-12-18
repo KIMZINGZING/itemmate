@@ -1,9 +1,9 @@
 {
- "version": "1.2.0",
- "file": "ItemMate-1.2.0.asar",
- "sha256": "d21a1696064514b73985195d315fd389bf09797bd1c5c423f580b31d7223d670",
+ "version": "1.2.1",
+ "file": "ItemMate-1.2.1.asar",
+ "sha256": "883b4854c40a89568984d914ce927871f6e9db87bc72fcde077944c5b35968f0",
  "minShell": "1.1.0",
  "notes": [
-  "픽창을 자동으로 읽어요"
+  "버전 숫자를 누르면 업데이트를 바로 확인해요"
  ]
 }
